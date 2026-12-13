@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import com.fenleon.audiobooks.AudiobookLibrary
@@ -657,34 +658,58 @@ private fun PlayerContent(
             .fillMaxSize()
             .padding(horizontal = 24.dp),
     ) {
-        LightText(
-            text = state.title,
-            variant = LightTextVariant.Heading,
-            align = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 16.dp),
-        )
-        state.author?.takeIf { it.isNotBlank() }?.let { author ->
+        // The metadata block takes most of the space above the timeline,
+        // centred between the top bar and the scrubber, so the timeline and
+        // transport sit at a fixed spot no matter how many lines the title and
+        // author use.
+        Column(
+            modifier = Modifier.weight(3f),
+            verticalArrangement = Arrangement.Center,
+        ) {
             LightText(
-                text = author,
-                variant = LightTextVariant.Copy,
+                text = state.title,
+                variant = LightTextVariant.Heading,
                 align = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp),
+                    .padding(top = 16.dp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-        }
-        if (showChapter) {
-            LightText(
-                text = chapterLabel(chapterIndex, chapterCount),
-                variant = LightTextVariant.Detail,
-                align = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .lightClickable(onClick = onOpenChapters)
-                    .padding(top = 12.dp),
-            )
+            state.author?.takeIf { it.isNotBlank() }?.let { author ->
+                LightText(
+                    text = author,
+                    variant = LightTextVariant.Copy,
+                    align = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (showChapter) {
+                LightText(
+                    text = chapterLabel(chapterIndex, chapterCount),
+                    variant = LightTextVariant.Detail,
+                    align = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .lightClickable(onClick = onOpenChapters)
+                        .padding(top = 12.dp),
+                )
+            }
+
+            state.error?.let { error ->
+                LightText(
+                    text = error,
+                    variant = LightTextVariant.Fine,
+                    align = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                )
+            }
         }
 
         LightTouchableProgressBar(
@@ -707,44 +732,38 @@ private fun PlayerContent(
             )
         }
 
-        state.error?.let { error ->
-            LightText(
-                text = error,
-                variant = LightTextVariant.Fine,
-                align = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-            )
-        }
-
-        // Skip controls are hidden until this book has been played once in this
-        // session; after that they stay visible, paused or not.
-        if (showSkips) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 32.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TransportButton(LightIcons.SKIP_BACKWARD_FIFTEEN, "Back 15", onBack15)
-                TransportButton(
-                    if (state.playing) LightIcons.PAUSE else LightIcons.PLAY,
-                    if (state.playing) "Pause" else "Play",
-                    onTogglePlay,
-                )
-                TransportButton(LightIcons.SKIP_FORWARD_FIFTEEN, "Forward 15", onForward15)
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 32.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TransportButton(LightIcons.PLAY, "Play", onTogglePlay)
+        // The transport floats in the space below the timeline, centred
+        // between the time row and the bottom bar.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(2f),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Skip controls are hidden until this book has been played once in this
+            // session; after that they stay visible, paused or not.
+            if (showSkips) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TransportButton(LightIcons.SKIP_BACKWARD_FIFTEEN, "Back 15", onBack15)
+                    TransportButton(
+                        if (state.playing) LightIcons.PAUSE else LightIcons.PLAY,
+                        if (state.playing) "Pause" else "Play",
+                        onTogglePlay,
+                    )
+                    TransportButton(LightIcons.SKIP_FORWARD_FIFTEEN, "Forward 15", onForward15)
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TransportButton(LightIcons.PLAY, "Play", onTogglePlay)
+                }
             }
         }
     }

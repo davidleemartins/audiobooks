@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import com.fenleon.audiobooks.AudiobookLibrary
@@ -243,12 +244,16 @@ private fun BookRow(
                 LightText(
                     text = book.title,
                     variant = LightTextVariant.Copy,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (book.author.isNotBlank()) {
                     LightText(
                         text = book.author,
                         variant = LightTextVariant.Detail,
                         modifier = Modifier.padding(top = 2.dp),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
