@@ -34,6 +34,7 @@ abstract class AppLightViewModel<T> : LightViewModel<T>() {
 
     override fun onAppPause() {
         if (PlayerSession.isPlaying) PlayerSession.reopenPending = true
+        PlayerSession.handleStale = true
         super.onAppPause()
     }
 }

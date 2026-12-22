@@ -5,6 +5,7 @@ import com.fenleon.audiobooks.library.LocalBookRepository
 import com.fenleon.audiobooks.screens.LibraryScreen
 import com.fenleon.audiobooks.screens.PlayerScreen
 import com.thelightphone.sdk.SimpleLightScreen
+import com.thelightphone.sdk.audio.LightAudioPlayer
 
 /**
  * Process-level record of what the tool's detached player is doing, surviving
@@ -26,6 +27,29 @@ object PlayerSession {
      *  the app is in the foreground, the screens return to the live Player
      *  (see [settleReopenToPlayer]). Cleared once the live Player is on top. */
     var reopenPending: Boolean = false
+
+    /**
+     * The one detached player handle this process holds; the SDK refuses a
+     * second `newPlayer` while it is open. Recorded here as well as on the
+     * Player's view model because a view model is cleared only when its screen
+     * is popped: if the activity is destroyed any other way, the view model
+     * never releases its handle, and every later Player was refused, leaving
+     * all of its controls dead until the phone restarted.
+     */
+    var activeHandle: LightAudioPlayer? = null
+
+    /**
+     * Set whenever the app goes to the background. A detached controller can
+     * disconnect without the SDK reporting it (its handle stays Ready), so the
+     * next Player action reconnects instead of trusting the old handle.
+     */
+    var handleStale: Boolean = false
+
+    /** Releases [handle] (disconnects only; detached playback continues). */
+    fun releaseHandle(handle: LightAudioPlayer) {
+        runCatching { handle.release() }
+        if (activeHandle === handle) activeHandle = null
+    }
 }
 
 /**

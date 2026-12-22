@@ -1,5 +1,6 @@
 package com.fenleon.audiobooks.screens
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +64,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -114,6 +117,7 @@ class PlayerViewModel(
     val hasPlayed = MutableStateFlow(false)
 
     private var playerHandle: LightAudioPlayer? = null
+    private val playerLock = Mutex()
     private var observedHandle: LightAudioPlayer? = null
     private var observationJob: kotlinx.coroutines.Job? = null
     private var autoPlayNext = true
@@ -152,34 +156,69 @@ class PlayerViewModel(
 
     /** The detached handle for this screen, created on first need and released
      *  when the screen is popped (releasing does not stop detached playback). */
-    private suspend fun player(): LightAudioPlayer? {
-        playerHandle?.let { h ->
-            // Upstream SDK: awaitReady() returning true is the reuse gate (the
-            // fork's isSessionAlive() command probe is not available here; a
-            // dead-binder wedge would surface as the timeout below).
-            if (withTimeoutOrNull(READY_TIMEOUT_MS) { h.awaitReady() } == true) {
-                observe(h)
-                return h
-            }
-            // The controller connection can die without emitting Unavailable
-            // (LP3 cached-app freezer unfreeze) — awaitReady would suspend
-            // forever and every action path hangs silently. Drop and rebuild.
-            runCatching { h.release() }
+    private suspend fun player(): LightAudioPlayer? = playerLock.withLock {
+        // Serialized: with a retry, connecting can take several seconds, and a
+        // second tap meanwhile must wait for this handle rather than race it
+        // (the SDK refuses a second detached handle).
+        if (PlayerSession.handleStale) {
+            // Back from the background: the SDK never reports a disconnected
+            // detached controller (the handle stays Ready and every command is
+            // dropped), so reconnect rather than trust the old handle.
+            PlayerSession.handleStale = false
+            playerHandle?.let { PlayerSession.releaseHandle(it) }
             playerHandle = null
         }
-        val p = runCatching {
+        playerHandle?.let { h ->
+            if (withTimeoutOrNull(READY_TIMEOUT_MS) { h.awaitReady() } == true) {
+                observe(h)
+                return@withLock h
+            }
+            // Released, refused, or never connected: drop and rebuild.
+            PlayerSession.releaseHandle(h)
+            playerHandle = null
+        }
+        // One silent retry: a slow service start (busy phone, cold start) is
+        // usually fine a moment later, so only a second failure is shown.
+        repeat(CONNECT_ATTEMPTS) { attempt ->
+            connect()?.let { return@withLock it }
+            if (attempt < CONNECT_ATTEMPTS - 1) delay(CONNECT_RETRY_DELAY_MS)
+        }
+        showPlayerUnavailable()
+        null
+    }
+
+    /** One attempt at a fresh detached handle; null (logged) on failure. */
+    private suspend fun connect(): LightAudioPlayer? {
+        // A handle still open here belongs to a Player whose view model was
+        // never cleared (its activity was destroyed without a Back press). The
+        // SDK allows one detached handle per process, so release it first.
+        // Releasing only disconnects; the live queue keeps playing.
+        PlayerSession.activeHandle?.let { PlayerSession.releaseHandle(it) }
+        val p = try {
             audio.newPlayer(
                 LightPlayerSpec(usage = LightAudioUsage.Speech, playback = LightAudioPlayback.Detached),
             )
-        }.getOrNull() ?: return null
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not create the detached player", e)
+            return null
+        }
         playerHandle = p
-        return if (withTimeoutOrNull(READY_TIMEOUT_MS) { p.awaitReady() } == true) {
+        PlayerSession.activeHandle = p
+        if (withTimeoutOrNull(READY_TIMEOUT_MS) { p.awaitReady() } == true) {
             observe(p)
-            p
-        } else {
-            runCatching { p.release() }
-            playerHandle = null
-            null
+            return p
+        }
+        Log.w(TAG, "Detached player did not connect within ${READY_TIMEOUT_MS}ms")
+        PlayerSession.releaseHandle(p)
+        playerHandle = null
+        return null
+    }
+
+    /** Says so on screen instead of leaving every control silently dead. A
+     *  later successful connection clears it (the error flow starts at null). */
+    private fun showPlayerUnavailable() {
+        _ui.update {
+            it.copy(error = "Couldn't connect to the player. Try again, or report this if it keeps happening.")
         }
     }
 
@@ -501,7 +540,7 @@ class PlayerViewModel(
     override fun onCleared() {
         // Releasing the handle only disconnects: detached playback continues in
         // the SDK's service, and a later screen reconnects to the live queue.
-        playerHandle?.release()
+        playerHandle?.let { PlayerSession.releaseHandle(it) }
         playerHandle = null
         super.onCleared()
     }
@@ -514,6 +553,10 @@ class PlayerViewModel(
         const val REWIND_MS = 15_000L
         /** How long a player handle gets to connect before it is replaced. */
         const val READY_TIMEOUT_MS = 3_000L
+        /** Fresh-handle attempts before the failure is shown, and the pause between them. */
+        const val CONNECT_ATTEMPTS = 2
+        const val CONNECT_RETRY_DELAY_MS = 500L
+        const val TAG = "Audiobooks"
     }
 }
 
